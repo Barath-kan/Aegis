@@ -78,6 +78,14 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "Refusing to start in production without QDRANT_API_KEY."
                 )
+            if not self.COOKIE_SECURE:
+                # Without Secure, the session cookie is transmitted over plain
+                # HTTP — defeating the httpOnly-cookie model entirely. Fail
+                # closed rather than silently shipping sessions in the clear.
+                raise ValueError(
+                    "Refusing to start in production with COOKIE_SECURE=false. "
+                    "Serve the API over TLS and set COOKIE_SECURE=true."
+                )
         if self.RETRIEVAL_TOP_K > self.RETRIEVAL_FETCH_K:
             raise ValueError("RETRIEVAL_TOP_K must be <= RETRIEVAL_FETCH_K")
         if not (0.0 <= self.LLM_TEMPERATURE <= 2.0):

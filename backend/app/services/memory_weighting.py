@@ -126,6 +126,13 @@ def rescore(
             (h for h in ranked if h.get("memory_tier") == "core_value"), None
         )
         if best_core is not None:
-            selected = selected[:-1] + [best_core]
+            # Drop the weakest selection, then re-sort: the returned list is
+            # a contract (the UI cites sources in score order), so the forced
+            # core value must land in its rightful rank, not appended last.
+            selected = sorted(
+                selected[:-1] + [best_core],
+                key=lambda h: h["final_score"],
+                reverse=True,
+            )
 
     return selected

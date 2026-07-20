@@ -3,24 +3,49 @@ import pytest
 from app.core.config import Settings
 
 
+def _prod(**overrides):
+    """Valid production settings, minus whatever the test invalidates."""
+    kwargs = {
+        "ENV": "production",
+        "SECRET_KEY": "a" * 64,
+        "QDRANT_API_KEY": "k",
+        "COOKIE_SECURE": True,
+        "_env_file": None,
+    }
+    kwargs.update(overrides)
+    return Settings(**kwargs)
+
+
 def test_production_refuses_placeholder_secret():
     with pytest.raises(ValueError, match="SECRET_KEY"):
-        Settings(
-            ENV="production",
-            SECRET_KEY="CHANGE_ME_generate_with_openssl_rand_hex_32",
-            QDRANT_API_KEY="k",
-            _env_file=None,
-        )
+        _prod(SECRET_KEY="CHANGE_ME_generate_with_openssl_rand_hex_32")
 
 
 def test_production_refuses_short_secret():
     with pytest.raises(ValueError, match="SECRET_KEY"):
-        Settings(ENV="production", SECRET_KEY="short", QDRANT_API_KEY="k", _env_file=None)
+        _prod(SECRET_KEY="short")
 
 
 def test_production_requires_qdrant_key():
     with pytest.raises(ValueError, match="QDRANT_API_KEY"):
-        Settings(ENV="production", SECRET_KEY="a" * 64, QDRANT_API_KEY="", _env_file=None)
+        _prod(QDRANT_API_KEY="")
+
+
+def test_production_requires_secure_cookie():
+    # Without Secure, the session cookie ships over plain HTTP.
+    with pytest.raises(ValueError, match="COOKIE_SECURE"):
+        _prod(COOKIE_SECURE=False)
+
+
+def test_fully_configured_production_boots():
+    s = _prod()
+    assert s.ENV == "production" and s.COOKIE_SECURE is True
+
+
+def test_dev_does_not_require_secure_cookie():
+    # Local HTTP development must stay frictionless.
+    s = Settings(ENV="dev", COOKIE_SECURE=False, _env_file=None)
+    assert s.COOKIE_SECURE is False
 
 
 def test_dev_boots_with_defaults():

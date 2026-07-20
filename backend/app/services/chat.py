@@ -9,6 +9,7 @@ that impossible by construction.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from functools import lru_cache
@@ -18,6 +19,8 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app.core.config import settings
 from app.schemas.chat import ChatMessage
+
+logger = logging.getLogger("aegis.chat")
 
 _TIER_LABELS = {
     "core_value": "CORE VALUE",
@@ -131,8 +134,15 @@ async def stream_chat(
         async for chunk in get_llm().astream(lc_messages):
             if chunk.content:
                 yield f"event: token\ndata: {json.dumps({'t': chunk.content})}\n\n"
-    except Exception as exc:  # surface LLM failures to the client cleanly
-        yield f"event: error\ndata: {json.dumps({'detail': str(exc)})}\n\n"
+    except Exception:
+        # Log the full exception server-side; send the client a generic
+        # message. Raw exception text can carry internal base URLs, model
+        # names, and library internals — none of that belongs in a response.
+        logger.exception("LLM generation failed for persona %s", persona.id)
+        yield (
+            "event: error\n"
+            f"data: {json.dumps({'detail': 'The persona is temporarily unavailable.'})}\n\n"
+        )
         return
 
     yield "event: done\ndata: {}\n\n"

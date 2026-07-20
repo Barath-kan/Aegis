@@ -77,6 +77,29 @@ class TestRescore:
         assert any(h["memory_tier"] == "core_value" for h in out)
         assert len(out) == 2
 
+    def test_results_are_always_sorted_by_final_score(self):
+        # The returned order is a contract: the UI cites sources in score
+        # order, so a force-included core value must be ranked, not appended.
+        hits = [
+            {"semantic_score": 0.95, "memory_tier": "daily", "authored_on": None, "text": "a"},
+            {"semantic_score": 0.94, "memory_tier": "daily", "authored_on": None, "text": "b"},
+            {"semantic_score": 0.60, "memory_tier": "core_value", "authored_on": None, "text": "core"},
+        ]
+        out = rescore(hits, top_k=2, half_life_years=5.0)
+        scores = [h["final_score"] for h in out]
+        assert scores == sorted(scores, reverse=True), scores
+        # core (0.60*1.00=0.60) must outrank the surviving daily (0.95*0.35=0.3325)
+        assert out[0]["text"] == "core"
+
+    def test_sorted_without_floor_intervention(self):
+        hits = [
+            {"semantic_score": 0.50, "memory_tier": "core_value", "authored_on": None, "text": "c"},
+            {"semantic_score": 0.99, "memory_tier": "daily", "authored_on": None, "text": "d"},
+        ]
+        out = rescore(hits, top_k=2, half_life_years=5.0)
+        scores = [h["final_score"] for h in out]
+        assert scores == sorted(scores, reverse=True)
+
     def test_no_core_available_no_crash(self):
         hits = [
             {"semantic_score": 0.9, "memory_tier": "daily", "authored_on": None, "text": "a"},

@@ -132,3 +132,30 @@ class TestChatStream:
             body = "".join(r.iter_text())
         kinds = [k for k, _ in parse_sse(body)]
         assert "error" in kinds and "done" not in kinds
+
+    def test_llm_failure_does_not_leak_internals(self, client, monkeypatch):
+        """Raw exception text can carry base URLs, model names, and library
+        internals — the client must get a generic message instead."""
+        from app.services import chat as chat_service
+
+        secret = "http://internal-ollama:11434 model=llama3.1:8b TRACE"
+
+        class LeakyLLM:
+            async def astream(self, messages):
+                raise RuntimeError(secret)
+                yield  # pragma: no cover
+
+        monkeypatch.setattr(chat_service, "get_llm", lambda: LeakyLLM())
+        register_and_login(client)
+        p = seed(client)
+        with client.stream(
+            "POST",
+            f"/api/v1/personas/{p['id']}/chat",
+            json={"message": "hi", "history": []},
+        ) as r:
+            body = "".join(r.iter_text())
+
+        assert secret not in body
+        assert "internal-ollama" not in body and "llama3.1" not in body
+        detail = next(json.loads(d)["detail"] for k, d in parse_sse(body) if k == "error")
+        assert detail == "The persona is temporarily unavailable."
