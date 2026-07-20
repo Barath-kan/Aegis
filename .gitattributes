@@ -1,0 +1,10 @@
+# Normalize line endings so the repo is identical on Windows, macOS, and Linux.
+* text=auto eol=lf
+
+# Shell scripts must keep LF or the Docker entrypoint fails at runtime.
+*.sh text eol=lf
+
+# Binary deliverables — never diff or line-ending-convert.
+*.docx binary
+*.png binary
+*.jpg binary

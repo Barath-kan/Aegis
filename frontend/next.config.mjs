@@ -4,6 +4,10 @@ const API_ORIGIN = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const nextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  // ESLint is not a build dependency here; without this, `next build` in a
+  // clean environment (CI, Docker) blocks on an interactive "install ESLint?"
+  // prompt. TypeScript type-checking still runs and still fails the build.
+  eslint: { ignoreDuringBuilds: true },
   async headers() {
     return [
       {
