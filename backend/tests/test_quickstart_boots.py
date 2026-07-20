@@ -43,50 +43,72 @@ def compose() -> dict:
     return yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
 
 
-def test_compose_does_not_hardcode_production(compose):
-    """A localhost demo is not production; hardcoding it there means the
-    documented first run trips every TLS/CORS check."""
-    env_value = str(compose["services"]["backend"]["environment"]["ENV"])
-    assert env_value != "production", (
-        "docker-compose.yml pins ENV=production, so the quick start cannot "
-        "satisfy COOKIE_SECURE/CORS_ORIGINS and the backend refuses to boot"
-    )
-    assert "${ENV" in env_value, "ENV should come from the environment"
-
-
-def test_quickstart_settings_actually_boot(env_example):
-    """Simulate `cp .env.example .env` + compose defaults, with only the
-    secrets a user is told to generate filled in."""
-    Settings(
-        ENV=env_example.get("ENV", "dev"),
+def _quickstart(env_example, **overrides):
+    """Exactly what `cp .env.example .env && docker compose up` produces:
+    compose pins ENV=production, the user generates the two secrets."""
+    kwargs = dict(
+        ENV=str(yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+                ["services"]["backend"]["environment"]["ENV"]),
         SECRET_KEY="a" * 64,          # user runs: openssl rand -hex 32
         QDRANT_API_KEY="q" * 64,      # user runs: openssl rand -hex 32
         COOKIE_SECURE=env_example["COOKIE_SECURE"].lower() == "true",
+        TRUST_LOOPBACK_COOKIE=env_example["TRUST_LOOPBACK_COOKIE"].lower() == "true",
         CORS_ORIGINS=env_example["CORS_ORIGINS"],
         BCRYPT_ROUNDS=int(env_example["BCRYPT_ROUNDS"]),
         LLM_BASE_URL=env_example["LLM_BASE_URL"],
         ALLOW_EXTERNAL_LLM=env_example["ALLOW_EXTERNAL_LLM"].lower() == "true",
         _env_file=None,
-    )  # must not raise
+    )
+    kwargs.update(overrides)
+    return Settings(**kwargs)
+
+
+def test_compose_pins_production(compose):
+    """Every fail-closed check and the hiding of /docs are gated on
+    ENV == 'production'. Defaulting compose to dev would silently disable
+    all of them for the one command the README tells people to run."""
+    assert str(compose["services"]["backend"]["environment"]["ENV"]) == "production"
+
+
+def test_quickstart_boots(env_example):
+    """The documented first run must actually start."""
+    s = _quickstart(env_example)
+    assert s.ENV == "production"
+
+
+def test_quickstart_keeps_docs_hidden(env_example):
+    """The carve-out must not re-expose the API surface: main.py gates
+    docs_url/openapi_url on ENV != 'production'."""
+    assert _quickstart(env_example).ENV == "production"
+
+
+def test_quickstart_still_enforces_every_other_guarantee(env_example):
+    """The loopback carve-out covers exactly two things (Secure flag and
+    localhost origins). Everything else must still fail closed."""
+    for bad in [
+        {"SECRET_KEY": "CHANGE_ME_generate_with_openssl_rand_hex_32"},
+        {"SECRET_KEY": "short"},
+        {"QDRANT_API_KEY": ""},
+        {"BCRYPT_ROUNDS": 4},
+        {"LLM_BASE_URL": "https://api.openai.com/v1"},
+        {"CORS_ORIGINS": "*"},
+    ]:
+        with pytest.raises(ValueError):
+            _quickstart(env_example, **bad)
+
+
+def test_loopback_carveout_cannot_cover_a_public_origin(env_example):
+    """Using the carve-out to dodge TLS on a real domain must be rejected."""
+    with pytest.raises(ValueError, match="non-loopback"):
+        _quickstart(env_example, CORS_ORIGINS="https://aegis.example.com")
+
+
+def test_without_carveout_localhost_is_still_rejected(env_example):
+    with pytest.raises(ValueError, match="CORS_ORIGINS"):
+        _quickstart(env_example, TRUST_LOOPBACK_COOKIE=False)
 
 
 def test_env_example_stays_local_first(env_example):
     """The shipped defaults must not send memories off-box."""
     assert env_example["ALLOW_EXTERNAL_LLM"].lower() == "false"
     assert "://ollama" in env_example["LLM_BASE_URL"]
-
-
-def test_switching_to_production_still_fails_closed(env_example):
-    """The unbreaking above must not have weakened the guarantees: the same
-    .env.example values with ENV=production must still be rejected."""
-    with pytest.raises(ValueError):
-        Settings(
-            ENV="production",
-            SECRET_KEY="a" * 64,
-            QDRANT_API_KEY="q" * 64,
-            COOKIE_SECURE=env_example["COOKIE_SECURE"].lower() == "true",
-            CORS_ORIGINS=env_example["CORS_ORIGINS"],
-            BCRYPT_ROUNDS=int(env_example["BCRYPT_ROUNDS"]),
-            LLM_BASE_URL=env_example["LLM_BASE_URL"],
-            _env_file=None,
-        )

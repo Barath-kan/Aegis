@@ -71,6 +71,14 @@ async def lifespan(app: FastAPI):
         # Warm the embedding model at boot, not on the first user's request.
         await run_in_threadpool(get_embedder)
 
+        if settings.ENV == "production" and settings.TRUST_LOOPBACK_COOKIE:
+            logger.warning(
+                "TRUST_LOOPBACK_COOKIE is enabled: session cookies are being "
+                "sent without the Secure flag for loopback origins %s. This is "
+                "only safe while Aegis is reachable solely from this machine.",
+                settings.cors_origin_list,
+            )
+
         if settings.ALLOW_EXTERNAL_LLM and not settings._llm_is_local:
             # The privacy escape hatch must never be quiet: anyone reading the
             # logs should see that memories are leaving the pod.

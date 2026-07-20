@@ -12,6 +12,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _PLACEHOLDER_MARKER = "CHANGE_ME"
 
 
+def _is_loopback_origin(origin: str) -> bool:
+    from urllib.parse import urlparse
+
+    host = (urlparse(origin).hostname or "").lower()
+    return host in {"localhost", "127.0.0.1", "::1"}
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -30,6 +37,11 @@ class Settings(BaseSettings):
     JWT_ISSUER: str = "aegis-api"
     COOKIE_NAME: str = "aegis_access"
     COOKIE_SECURE: bool = False  # set true behind TLS
+    # Narrow escape hatch for the loopback quick start: permits COOKIE_SECURE
+    # =false and localhost CORS origins under ENV=production, and ONLY when
+    # every configured origin is loopback. Secrets, bcrypt cost, Qdrant auth,
+    # LLM egress, and hidden /docs stay enforced regardless.
+    TRUST_LOOPBACK_COOKIE: bool = False
     # bcrypt work factor. 12 is the production floor (enforced below); the
     # test suite lowers it, since ~170 hashes at cost 12 dominate its runtime.
     BCRYPT_ROUNDS: int = 12
@@ -113,24 +125,39 @@ class Settings(BaseSettings):
                     "breaks the data-sovereignty guarantee. Set "
                     "ALLOW_EXTERNAL_LLM=true to override deliberately."
                 )
-            bad_origins = [
-                o
-                for o in self.cors_origin_list
-                if o == "*" or "localhost" in o or "127.0.0.1" in o
-            ]
-            if bad_origins:
+            # A wildcard is never acceptable alongside credentialed cookies,
+            # loopback opt-in or not.
+            if "*" in self.cors_origin_list:
                 raise ValueError(
-                    f"Refusing to start in production with CORS_ORIGINS={bad_origins}. "
-                    "Wildcard origins are unsafe with credentialed cookies, and "
-                    "localhost origins mean CORS_ORIGINS was never configured."
+                    "Refusing to start in production with CORS_ORIGINS=*. "
+                    "A wildcard origin is unsafe with credentialed cookies."
                 )
-            if not self.COOKIE_SECURE:
+            non_loopback = [
+                o for o in self.cors_origin_list if not _is_loopback_origin(o)
+            ]
+            if self.TRUST_LOOPBACK_COOKIE and non_loopback:
+                # The carve-out is for loopback deployments only; mixing in a
+                # public origin means it is being used to dodge TLS.
+                raise ValueError(
+                    "TRUST_LOOPBACK_COOKIE is set but CORS_ORIGINS contains "
+                    f"non-loopback origins {non_loopback}. The loopback "
+                    "carve-out cannot be used for a public deployment."
+                )
+            if not self.TRUST_LOOPBACK_COOKIE and not non_loopback:
+                raise ValueError(
+                    f"Refusing to start in production with CORS_ORIGINS="
+                    f"{self.cors_origin_list}. Localhost origins mean "
+                    "CORS_ORIGINS was never configured. For the loopback "
+                    "quick start, set TRUST_LOOPBACK_COOKIE=true."
+                )
+            if not self.COOKIE_SECURE and not self.TRUST_LOOPBACK_COOKIE:
                 # Without Secure, the session cookie is transmitted over plain
                 # HTTP — defeating the httpOnly-cookie model entirely. Fail
                 # closed rather than silently shipping sessions in the clear.
                 raise ValueError(
                     "Refusing to start in production with COOKIE_SECURE=false. "
-                    "Serve the API over TLS and set COOKIE_SECURE=true."
+                    "Serve the API over TLS and set COOKIE_SECURE=true, or set "
+                    "TRUST_LOOPBACK_COOKIE=true for a loopback-only deployment."
                 )
         if self.RETRIEVAL_TOP_K > self.RETRIEVAL_FETCH_K:
             raise ValueError("RETRIEVAL_TOP_K must be <= RETRIEVAL_FETCH_K")
