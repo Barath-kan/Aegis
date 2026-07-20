@@ -3,6 +3,24 @@
 import { FormEvent, useEffect, useState } from "react";
 import { DocumentOut, listDocuments, uploadFile } from "@/lib/api";
 
+// Backend statuses: indexing | indexed | failed | failed_dirty.
+// `failed_dirty` means indexing failed AND the rollback of already-written
+// vectors also failed, so fragments may remain retrievable — it must be
+// visually distinct from a clean `failed`, which left nothing behind.
+const STATUS_LABELS: Record<string, string> = {
+  indexing: "indexing…",
+  indexed: "indexed",
+  failed: "failed",
+  failed_dirty: "failed — needs cleanup",
+};
+
+const STATUS_STYLES: Record<string, string> = {
+  indexing: "text-slate-400",
+  indexed: "text-emerald-400",
+  failed: "text-red-400",
+  failed_dirty: "text-amber-400 font-medium",
+};
+
 export default function UploadPanel({ personaId }: { personaId: string }) {
   const [docs, setDocs] = useState<DocumentOut[]>([]);
   const [file, setFile] = useState<File | null>(null);
@@ -109,8 +127,19 @@ export default function UploadPanel({ personaId }: { personaId: string }) {
             </p>
             <p className="mt-0.5 text-[11px] text-slate-500">
               {d.source_type} · {d.memory_tier} · {d.chunk_count} chunks ·{" "}
-              {d.status}
+              <span className={STATUS_STYLES[d.status] ?? ""}>
+                {STATUS_LABELS[d.status] ?? d.status}
+              </span>
             </p>
+            {d.status === "failed_dirty" && (
+              // The rollback of partially-written vectors did not complete,
+              // so fragments of this document may still be reachable by the
+              // persona. Say so plainly — this is a memory-fidelity issue.
+              <p className="mt-1 text-[11px] text-amber-400">
+                Some fragments may still be in memory. Delete this document to
+                clear them.
+              </p>
+            )}
           </li>
         ))}
         {docs.length === 0 && (

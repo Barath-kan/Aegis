@@ -54,7 +54,12 @@ services:
     build: ./backend
     env_file: .env
     environment:
-      ENV: production
+      # Defaults to dev so the README's quick start (localhost, HTTP, no TLS)
+      # actually boots. A single-host demo on a laptop is not production, and
+      # hardcoding `production` here made the fail-closed validator reject the
+      # project's own documented first run. Set ENV=production in .env for a
+      # real deployment — it then demands TLS cookies and real CORS origins.
+      ENV: ${ENV:-dev}
       DATABASE_URL: postgresql+psycopg2://aegis:${POSTGRES_PASSWORD}@postgres:5432/aegis
       QDRANT_URL: http://qdrant:6333
       QDRANT_API_KEY: ${QDRANT_API_KEY}

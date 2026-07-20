@@ -1,2 +1,4 @@
 -r requirements.txt
 pytest==9.1.1
+# test_quickstart_boots.py parses the real docker-compose.yml
+PyYAML==6.0.2

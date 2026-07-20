@@ -70,6 +70,18 @@ async def lifespan(app: FastAPI):
         ensure_collection()
         # Warm the embedding model at boot, not on the first user's request.
         await run_in_threadpool(get_embedder)
+
+        if settings.ALLOW_EXTERNAL_LLM and not settings._llm_is_local:
+            # The privacy escape hatch must never be quiet: anyone reading the
+            # logs should see that memories are leaving the pod.
+            logger.warning(
+                "PRIVACY: ALLOW_EXTERNAL_LLM is enabled and LLM_BASE_URL=%s is "
+                "outside the pod. Memory text WILL be sent to a third party on "
+                "every chat request. Unset ALLOW_EXTERNAL_LLM to restore the "
+                "data-sovereignty guarantee.",
+                settings.LLM_BASE_URL,
+            )
+
         logger.info("startup complete (env=%s)", settings.ENV)
     yield
 
