@@ -12,6 +12,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _PLACEHOLDER_MARKER = "CHANGE_ME"
 
 
+def _is_loopback_origin(origin: str) -> bool:
+    from urllib.parse import urlparse
+
+    host = (urlparse(origin).hostname or "").lower()
+    return host in {"localhost", "127.0.0.1", "::1"}
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -30,6 +37,11 @@ class Settings(BaseSettings):
     JWT_ISSUER: str = "aegis-api"
     COOKIE_NAME: str = "aegis_access"
     COOKIE_SECURE: bool = False  # set true behind TLS
+    # Narrow escape hatch for the loopback quick start: permits COOKIE_SECURE
+    # =false and localhost CORS origins under ENV=production, and ONLY when
+    # every configured origin is loopback. Secrets, bcrypt cost, Qdrant auth,
+    # LLM egress, and hidden /docs stay enforced regardless.
+    TRUST_LOOPBACK_COOKIE: bool = False
     # bcrypt work factor. 12 is the production floor (enforced below); the
     # test suite lowers it, since ~170 hashes at cost 12 dominate its runtime.
     BCRYPT_ROUNDS: int = 12
@@ -53,6 +65,10 @@ class Settings(BaseSettings):
     LLM_MODEL: str = "llama3.1:8b"
     LLM_TEMPERATURE: float = 0.4
     LLM_TIMEOUT_SECONDS: float = 120.0
+    # The README's core promise is that no memory text leaves the pod. Pointing
+    # LLM_BASE_URL at a hosted API silently breaks that, so production requires
+    # an explicit, auditable opt-in (see _fail_closed).
+    ALLOW_EXTERNAL_LLM: bool = False
 
     # --- Ingestion ---
     CHUNK_SIZE: int = 800
@@ -68,6 +84,21 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def _llm_is_local(self) -> bool:
+        """True when LLM_BASE_URL points inside the pod / at the local host.
+
+        Compose service names (http://ollama:11434) are single-label hosts with
+        no dot, which cannot be public DNS — that plus loopback covers every
+        in-pod topology this project ships.
+        """
+        from urllib.parse import urlparse
+
+        host = (urlparse(self.LLM_BASE_URL).hostname or "").lower()
+        if host in {"localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.internal"}:
+            return True
+        return "." not in host and host != ""
 
     @model_validator(mode="after")
     def _fail_closed(self) -> "Settings":
@@ -85,13 +116,48 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "Refusing to start in production with BCRYPT_ROUNDS < 12."
                 )
-            if not self.COOKIE_SECURE:
+            if not self._llm_is_local and not self.ALLOW_EXTERNAL_LLM:
+                # Privacy is the product's central claim; breaking it must be
+                # a deliberate, visible act rather than a config typo.
+                raise ValueError(
+                    f"LLM_BASE_URL ({self.LLM_BASE_URL}) is not a local/"
+                    "in-pod endpoint. Sending memories to a third-party API "
+                    "breaks the data-sovereignty guarantee. Set "
+                    "ALLOW_EXTERNAL_LLM=true to override deliberately."
+                )
+            # A wildcard is never acceptable alongside credentialed cookies,
+            # loopback opt-in or not.
+            if "*" in self.cors_origin_list:
+                raise ValueError(
+                    "Refusing to start in production with CORS_ORIGINS=*. "
+                    "A wildcard origin is unsafe with credentialed cookies."
+                )
+            non_loopback = [
+                o for o in self.cors_origin_list if not _is_loopback_origin(o)
+            ]
+            if self.TRUST_LOOPBACK_COOKIE and non_loopback:
+                # The carve-out is for loopback deployments only; mixing in a
+                # public origin means it is being used to dodge TLS.
+                raise ValueError(
+                    "TRUST_LOOPBACK_COOKIE is set but CORS_ORIGINS contains "
+                    f"non-loopback origins {non_loopback}. The loopback "
+                    "carve-out cannot be used for a public deployment."
+                )
+            if not self.TRUST_LOOPBACK_COOKIE and not non_loopback:
+                raise ValueError(
+                    f"Refusing to start in production with CORS_ORIGINS="
+                    f"{self.cors_origin_list}. Localhost origins mean "
+                    "CORS_ORIGINS was never configured. For the loopback "
+                    "quick start, set TRUST_LOOPBACK_COOKIE=true."
+                )
+            if not self.COOKIE_SECURE and not self.TRUST_LOOPBACK_COOKIE:
                 # Without Secure, the session cookie is transmitted over plain
                 # HTTP — defeating the httpOnly-cookie model entirely. Fail
                 # closed rather than silently shipping sessions in the clear.
                 raise ValueError(
                     "Refusing to start in production with COOKIE_SECURE=false. "
-                    "Serve the API over TLS and set COOKIE_SECURE=true."
+                    "Serve the API over TLS and set COOKIE_SECURE=true, or set "
+                    "TRUST_LOOPBACK_COOKIE=true for a loopback-only deployment."
                 )
         if self.RETRIEVAL_TOP_K > self.RETRIEVAL_FETCH_K:
             raise ValueError("RETRIEVAL_TOP_K must be <= RETRIEVAL_FETCH_K")

@@ -6,11 +6,19 @@ SQLite file DB, test secret, tight auth rate limit. Heavy externals
 the exact interfaces the services call.
 """
 import os
+import pathlib
+import tempfile
 import uuid as _uuid
+
+# Portable temp path: a hardcoded "/tmp/..." resolves to C:\tmp on Windows,
+# which does not exist on a fresh checkout, so the whole suite errored out
+# before collecting. as_uri() also handles the drive-letter/slash differences
+# SQLite's URL form requires.
+_TEST_DB = pathlib.Path(tempfile.gettempdir()) / "aegis_test.db"
 
 os.environ["ENV"] = "test"
 os.environ["SECRET_KEY"] = "f" * 64
-os.environ["DATABASE_URL"] = "sqlite:////tmp/aegis_test.db"
+os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB.as_posix()}"
 os.environ["RATE_LIMIT_AUTH"] = "5/minute"
 os.environ["RATE_LIMIT_CHAT"] = "50/minute"
 os.environ["RATE_LIMIT_INGEST"] = "50/minute"

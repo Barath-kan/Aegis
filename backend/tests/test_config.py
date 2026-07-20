@@ -13,6 +13,9 @@ def _prod(**overrides):
         # The test env exports BCRYPT_ROUNDS=4; a production Settings must be
         # built with the real cost or the fail-closed check trips.
         "BCRYPT_ROUNDS": 12,
+        # The dev defaults (localhost CORS) are themselves rejected in
+        # production, so a valid production baseline must set a real origin.
+        "CORS_ORIGINS": "https://aegis.example.com",
         "_env_file": None,
     }
     kwargs.update(overrides)
@@ -32,6 +35,47 @@ def test_production_refuses_short_secret():
 def test_production_requires_qdrant_key():
     with pytest.raises(ValueError, match="QDRANT_API_KEY"):
         _prod(QDRANT_API_KEY="")
+
+
+class TestPrivacyEgress:
+    """The README's central claim is that no memory text leaves the pod.
+    A hosted LLM endpoint breaks that, so it must be a deliberate opt-in."""
+
+    def test_production_rejects_external_llm_by_default(self):
+        with pytest.raises(ValueError, match="data-sovereignty"):
+            _prod(LLM_BASE_URL="https://api.openai.com/v1")
+
+    def test_external_llm_allowed_with_explicit_optin(self):
+        s = _prod(
+            LLM_BASE_URL="https://api.openai.com/v1", ALLOW_EXTERNAL_LLM=True
+        )
+        assert s.ALLOW_EXTERNAL_LLM is True
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://ollama:11434/v1",       # compose service name
+            "http://localhost:11434/v1",
+            "http://127.0.0.1:11434/v1",
+            "http://host.docker.internal:11434/v1",
+        ],
+    )
+    def test_local_endpoints_pass(self, url):
+        assert _prod(LLM_BASE_URL=url).LLM_BASE_URL == url
+
+
+class TestCorsFailClosed:
+    def test_production_rejects_wildcard_origin(self):
+        with pytest.raises(ValueError, match="CORS_ORIGINS"):
+            _prod(CORS_ORIGINS="*")
+
+    def test_production_rejects_unconfigured_localhost_origin(self):
+        with pytest.raises(ValueError, match="CORS_ORIGINS"):
+            _prod(CORS_ORIGINS="http://localhost:3000")
+
+    def test_real_origin_passes(self):
+        s = _prod(CORS_ORIGINS="https://aegis.example.com")
+        assert s.cors_origin_list == ["https://aegis.example.com"]
 
 
 def test_production_requires_strong_bcrypt_cost():
