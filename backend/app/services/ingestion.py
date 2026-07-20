@@ -122,6 +122,20 @@ def run_indexing_job(
         except Exception:
             logger.exception("indexing failed for document %s", document_id)
             doc.status = "failed"
+            # ingest_text upserts in batches, so a failure partway through
+            # leaves earlier batches live in Qdrant. Those vectors carry this
+            # persona_id and WOULD be retrieved — the persona would speak from
+            # a fragment of a document the system considers failed. Roll them
+            # back so `failed` means "nothing of this document is retrievable".
+            try:
+                delete_document_vectors(uuid.UUID(document_id))
+            except Exception:
+                logger.exception(
+                    "rollback of partial vectors failed for document %s; "
+                    "document is marked failed but may have orphaned chunks",
+                    document_id,
+                )
+                doc.status = "failed_dirty"
         db.commit()
     finally:
         db.close()
