@@ -2,7 +2,6 @@
 
 Aegis ingests a lifetime of a person's writing — journals, voice transcripts, decision logs, letters — and preserves it as a persistent, queryable RAG persona. Descendants don't browse an archive; they ask it questions, and it answers in the preserved person's voice, grounded in what that person actually wrote and believed.
 
-📄 **Research paper:** [docs/RESEARCH_PAPER.md](docs/RESEARCH_PAPER.md) — architecture, the tier-weighted memory model, privacy/security design, analytical evaluation, and ethics.
 
 ## Architecture
 
