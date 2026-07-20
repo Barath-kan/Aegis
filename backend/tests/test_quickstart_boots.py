@@ -108,6 +108,30 @@ def test_without_carveout_localhost_is_still_rejected(env_example):
         _quickstart(env_example, TRUST_LOOPBACK_COOKIE=False)
 
 
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://localhost.attacker.com",   # suffix attack
+        "http://evil.com/?x=localhost",    # substring in the query
+        "https://localhost.evil.co",
+        "http://127.0.0.1.attacker.com",
+        "http://notlocalhost",
+    ],
+)
+def test_loopback_matcher_is_not_substring_matching(env_example, origin):
+    """A `"localhost" in origin` check would accept every one of these, and a
+    browser will send them as a real Origin header from an attacker page."""
+    with pytest.raises(ValueError, match="non-loopback"):
+        _quickstart(env_example, CORS_ORIGINS=origin)
+
+
+def test_readme_documents_the_carveout():
+    """A flag that silently makes the quick start work, but that nobody is
+    told to turn off, is how a loopback demo ends up on a public domain."""
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    assert "TRUST_LOOPBACK_COOKIE" in readme
+
+
 def test_env_example_stays_local_first(env_example):
     """The shipped defaults must not send memories off-box."""
     assert env_example["ALLOW_EXTERNAL_LLM"].lower() == "false"

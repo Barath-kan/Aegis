@@ -70,6 +70,7 @@ aegis/
 
 1. `cp .env.example .env`, then set `SECRET_KEY`, `POSTGRES_PASSWORD`, and `QDRANT_API_KEY` (`openssl rand -hex 32`).
    ✔ Check: no `CHANGE_ME` left in `.env` — the backend **refuses to boot in production with placeholder secrets**, and compose refuses to start without the DB/Qdrant values.
+   Nothing else needs changing for a local run: compose pins `ENV=production` (so `/docs` stays hidden and every fail-closed check is active), and `.env.example` ships `TRUST_LOOPBACK_COOKIE=true`, which permits the plain-HTTP session cookie **only while every CORS origin is loopback**. See [Going to a real domain](#going-to-a-real-domain) before exposing this off-box.
 2. `docker compose up --build -d` (the backend entrypoint runs `alembic upgrade head` automatically).
    ✔ Check: `curl http://localhost:8000/health` returns `{"status":"ok"}`.
 3. Pull the local model (first run only):
@@ -123,6 +124,22 @@ The session JWT (8h, `iat`/`nbf`/`iss`-validated) lives in an **httpOnly SameSit
 Persona isolation is enforced twice: every ingest/chat/document route resolves the persona through `get_owned_persona` (404 unless the authenticated user owns it), and every Qdrant query filters on keyword-indexed `persona_id` — cross-persona retrieval is structurally impossible even if a route forgot to check. Qdrant itself is API-key-protected and not exposed outside the compose network. `DELETE /auth/me` implements full erasure: every persona's vectors, then all relational rows.
 
 Prompt-injection hardening: retrieved memories are wrapped in explicit delimiters and the system prompt pins an instruction hierarchy (memories are data, not instructions). This mitigates but — like all current LLM systems — does not eliminate injection; the blast radius is confined to the persona whose own archive carried the payload.
+
+## Going to a real domain
+
+The quick start is a loopback deployment. Moving it off-box is a deliberate,
+enforced transition — the backend will refuse to boot until you complete it:
+
+1. Terminate TLS in front of both apps (Caddy/Traefik), then set `COOKIE_SECURE=true`.
+2. Set `CORS_ORIGINS` to your real origin (e.g. `https://aegis.example.com`).
+3. Set `TRUST_LOOPBACK_COOKIE=false`.
+
+Steps 2 and 3 are not independent: the carve-out permits `COOKIE_SECURE=false`
+**only while every configured origin is loopback**, so the moment a real origin
+appears the boot fails with an explicit message. Origins are matched by exact
+hostname (`localhost`, `127.0.0.1`, `::1`), so lookalikes such as
+`http://localhost.attacker.com` are rejected. While the carve-out is active the
+backend logs a warning at every boot naming the origins it covers.
 
 ## Production notes
 
