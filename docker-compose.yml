@@ -24,6 +24,15 @@ services:
       - qdrant_data:/qdrant/storage
     # No `ports:` on purpose: reachable only on the compose-internal network.
     restart: unless-stopped
+    healthcheck:
+      # `condition: service_started` only means the container launched, not
+      # that Qdrant is accepting connections — the backend calls
+      # ensure_collection() during startup and would crash-loop on a cold boot.
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
 
   ollama:
     image: ollama/ollama:0.32.1
@@ -56,8 +65,10 @@ services:
       postgres:
         condition: service_healthy
       qdrant:
-        condition: service_started
+        condition: service_healthy
       ollama:
+        # No healthcheck: the backend does not call the LLM during startup,
+        # so Ollama being slow to warm is not a cold-start hazard.
         condition: service_started
     restart: unless-stopped
 
