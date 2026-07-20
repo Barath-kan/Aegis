@@ -1,5 +1,10 @@
 const API_ORIGIN = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
+// Next.js 14's dev-mode Fast Refresh runtime evaluates code via eval(), so a
+// CSP without 'unsafe-eval' blocks hydration and the app renders but is inert.
+// Production builds don't use Fast Refresh, so 'unsafe-eval' is gated onto
+// NODE_ENV === "development" below and never reaches a production header.
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: "standalone",
@@ -21,7 +26,9 @@ const nextConfig = {
             key: "Content-Security-Policy",
             value: [
               "default-src 'self'",
-              "script-src 'self' 'unsafe-inline'", // Next.js requires inline bootstrap
+              `script-src 'self' 'unsafe-inline'${
+                process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""
+              }`, // Next.js requires inline bootstrap
               "style-src 'self' 'unsafe-inline'",
               `connect-src 'self' ${API_ORIGIN}`,
               "img-src 'self' data:",
