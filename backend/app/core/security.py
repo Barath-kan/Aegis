@@ -8,7 +8,6 @@ from jose import JWTError, jwt
 from app.core.config import settings
 
 BCRYPT_MAX_BYTES = 72
-_BCRYPT_ROUNDS = 12
 
 
 def hash_password(plain: str) -> str:
@@ -16,7 +15,9 @@ def hash_password(plain: str) -> str:
     if len(raw) > BCRYPT_MAX_BYTES:
         # bcrypt silently truncates beyond 72 bytes; reject instead of colliding.
         raise ValueError("Password exceeds 72 bytes")
-    return bcrypt.hashpw(raw, bcrypt.gensalt(rounds=_BCRYPT_ROUNDS)).decode("ascii")
+    return bcrypt.hashpw(
+        raw, bcrypt.gensalt(rounds=settings.BCRYPT_ROUNDS)
+    ).decode("ascii")
 
 
 def verify_password(plain: str, hashed: str) -> bool:

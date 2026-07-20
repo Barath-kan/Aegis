@@ -15,6 +15,11 @@ os.environ["RATE_LIMIT_AUTH"] = "5/minute"
 os.environ["RATE_LIMIT_CHAT"] = "50/minute"
 os.environ["RATE_LIMIT_INGEST"] = "50/minute"
 os.environ["MAX_TEXT_CHARS"] = "10000"
+# The suite performs ~170 bcrypt operations; at the production cost of 12 that
+# alone is minutes of CPU. 4 is bcrypt's minimum and keeps the algorithm (and
+# therefore every hash/verify/72-byte code path) identical. Production is
+# pinned to >= 12 by the fail-closed validator in core/config.py.
+os.environ["BCRYPT_ROUNDS"] = "4"
 
 from types import SimpleNamespace  # noqa: E402
 

@@ -10,6 +10,9 @@ def _prod(**overrides):
         "SECRET_KEY": "a" * 64,
         "QDRANT_API_KEY": "k",
         "COOKIE_SECURE": True,
+        # The test env exports BCRYPT_ROUNDS=4; a production Settings must be
+        # built with the real cost or the fail-closed check trips.
+        "BCRYPT_ROUNDS": 12,
         "_env_file": None,
     }
     kwargs.update(overrides)
@@ -29,6 +32,12 @@ def test_production_refuses_short_secret():
 def test_production_requires_qdrant_key():
     with pytest.raises(ValueError, match="QDRANT_API_KEY"):
         _prod(QDRANT_API_KEY="")
+
+
+def test_production_requires_strong_bcrypt_cost():
+    # The suite runs at cost 4; production must never inherit that.
+    with pytest.raises(ValueError, match="BCRYPT_ROUNDS"):
+        _prod(BCRYPT_ROUNDS=4)
 
 
 def test_production_requires_secure_cookie():

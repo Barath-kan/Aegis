@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     JWT_ISSUER: str = "aegis-api"
     COOKIE_NAME: str = "aegis_access"
     COOKIE_SECURE: bool = False  # set true behind TLS
+    # bcrypt work factor. 12 is the production floor (enforced below); the
+    # test suite lowers it, since ~170 hashes at cost 12 dominate its runtime.
+    BCRYPT_ROUNDS: int = 12
     RATE_LIMIT_AUTH: str = "10/minute"
     RATE_LIMIT_CHAT: str = "30/minute"
     RATE_LIMIT_INGEST: str = "20/minute"
@@ -77,6 +80,10 @@ class Settings(BaseSettings):
             if not self.QDRANT_API_KEY:
                 raise ValueError(
                     "Refusing to start in production without QDRANT_API_KEY."
+                )
+            if self.BCRYPT_ROUNDS < 12:
+                raise ValueError(
+                    "Refusing to start in production with BCRYPT_ROUNDS < 12."
                 )
             if not self.COOKIE_SECURE:
                 # Without Secure, the session cookie is transmitted over plain
