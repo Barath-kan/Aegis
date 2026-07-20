@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     LLM_MODEL: str = "llama3.1:8b"
     LLM_TEMPERATURE: float = 0.4
     LLM_TIMEOUT_SECONDS: float = 120.0
+    # The README's core promise is that no memory text leaves the pod. Pointing
+    # LLM_BASE_URL at a hosted API silently breaks that, so production requires
+    # an explicit, auditable opt-in (see _fail_closed).
+    ALLOW_EXTERNAL_LLM: bool = False
 
     # --- Ingestion ---
     CHUNK_SIZE: int = 800
@@ -69,6 +73,21 @@ class Settings(BaseSettings):
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
 
+    @property
+    def _llm_is_local(self) -> bool:
+        """True when LLM_BASE_URL points inside the pod / at the local host.
+
+        Compose service names (http://ollama:11434) are single-label hosts with
+        no dot, which cannot be public DNS — that plus loopback covers every
+        in-pod topology this project ships.
+        """
+        from urllib.parse import urlparse
+
+        host = (urlparse(self.LLM_BASE_URL).hostname or "").lower()
+        if host in {"localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.internal"}:
+            return True
+        return "." not in host and host != ""
+
     @model_validator(mode="after")
     def _fail_closed(self) -> "Settings":
         if self.ENV == "production":
@@ -84,6 +103,26 @@ class Settings(BaseSettings):
             if self.BCRYPT_ROUNDS < 12:
                 raise ValueError(
                     "Refusing to start in production with BCRYPT_ROUNDS < 12."
+                )
+            if not self._llm_is_local and not self.ALLOW_EXTERNAL_LLM:
+                # Privacy is the product's central claim; breaking it must be
+                # a deliberate, visible act rather than a config typo.
+                raise ValueError(
+                    f"LLM_BASE_URL ({self.LLM_BASE_URL}) is not a local/"
+                    "in-pod endpoint. Sending memories to a third-party API "
+                    "breaks the data-sovereignty guarantee. Set "
+                    "ALLOW_EXTERNAL_LLM=true to override deliberately."
+                )
+            bad_origins = [
+                o
+                for o in self.cors_origin_list
+                if o == "*" or "localhost" in o or "127.0.0.1" in o
+            ]
+            if bad_origins:
+                raise ValueError(
+                    f"Refusing to start in production with CORS_ORIGINS={bad_origins}. "
+                    "Wildcard origins are unsafe with credentialed cookies, and "
+                    "localhost origins mean CORS_ORIGINS was never configured."
                 )
             if not self.COOKIE_SECURE:
                 # Without Secure, the session cookie is transmitted over plain
