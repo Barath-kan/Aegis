@@ -60,6 +60,7 @@ async def lifespan(app: FastAPI):
         if settings.ENV == "dev":
             # Dev convenience only. Real deployments run `alembic upgrade head`
             # (the Docker entrypoint does this before starting uvicorn).
+            import app.models  # noqa: F401  registers models on Base.metadata
             from app.db.base import Base
             from app.db.session import engine
 

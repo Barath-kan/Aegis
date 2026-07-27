@@ -65,7 +65,10 @@ services:
       QDRANT_API_KEY: ${QDRANT_API_KEY}
       LLM_BASE_URL: http://ollama:11434/v1
     ports:
-      - "8000:8000"
+      # Host port is configurable because 8000 is a common collision. If you
+      # change it, PUBLIC_API_URL must match AND the frontend must be rebuilt
+      # — NEXT_PUBLIC_API_URL is baked into the bundle at build time.
+      - "${BACKEND_PORT:-8000}:8000"
     depends_on:
       postgres:
         condition: service_healthy

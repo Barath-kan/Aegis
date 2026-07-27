@@ -5,7 +5,9 @@ class Base(DeclarativeBase):
     pass
 
 
-# Import all models so Base.metadata knows about them (used by create_all / Alembic).
-from app.models.user import User  # noqa: E402,F401
-from app.models.persona import Persona  # noqa: E402,F401
-from app.models.document import Document  # noqa: E402,F401
+# NOTE: do NOT import models here. Models import Base from this module, so
+# importing them back creates a circular import that only manifests depending
+# on which module is imported first: the test harness imports app.db.base
+# early (cycle resolves), but uvicorn imports app.api.deps first (cycle
+# raises ImportError at boot). Model registration for create_all/Alembic
+# lives in app.models.__init__ instead, imported where metadata is needed.
